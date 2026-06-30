@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STM32 High-Speed Digital Oscilloscope</title>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --panel-bg: rgba(17, 24, 39, 0.7);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --accent-color: #00f2fe;
+            --accent-glow: rgba(0, 242, 254, 0.4);
+            --text-color: #f3f4f6;
+            --text-muted: #9ca3af;
+            --grid-color: rgba(0, 242, 254, 0.07);
+            --grid-sub-color: rgba(0, 242, 254, 0.02);
+            --glass-blur: 16px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.05) 0px, transparent 50%),
+                radial-gradient(at 100% 0%, rgba(0, 242, 254, 0.08) 0px, transparent 50%);
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 40px;
+            border-bottom: 1px solid var(--border-color);
+            background: rgba(11, 15, 25, 0.5);
+            backdrop-filter: blur(10px);
+            z-index: 10;
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #00f2fe 0%, #4facfe 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: -0.5px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        h1::before {
+            content: '';
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            background-color: var(--accent-color);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--accent-glow);
+        }
+
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #ef4444;
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.5);
+        }
+
+        .status-dot.connected {
+            background-color: #10b981;
+            box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #00f2fe 0%, #4facfe 100%);
+            color: #0b0f19;
+            border: none;
+            padding: 10px 22px;
+            border-radius: 8px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            font-size: 0.9rem;
+            box-shadow: 0 4px 15px rgba(0, 242, 254, 0.2);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 242, 254, 0.4);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn-disconnect {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            box-shadow: none;
+        }
+
+        .btn-disconnect:hover {
+            background: rgba(239, 68, 68, 0.3);
+            box-shadow: 0 4px 15px rgba(239, 68, 68, 0.2);
+        }
+
+        .main-container {
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            gap: 30px;
+            padding: 30px 40px;
+            flex-grow: 1;
+            max-width: 1800px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        .scope-card {
+            background: var(--panel-bg);
+            backdrop-filter: blur(var(--glass-blur));
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            flex-grow: 1;
+            background: #05070c;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            overflow: hidden;
+            min-height: 480px;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .control-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .card {
+            background: var(--panel-bg);
+            backdrop-filter: blur(var(--glass-blur));
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .card-title {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--text-color);
+            border-left: 3px solid var(--accent-color);
+            padding-left: 8px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .control-group:last-child {
+            margin-bottom: 0;
+        }
+
+        label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        select {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            padding: 10px 14px;
+            border-radius: 8px;
+            outline: none;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: border-color 0.2s;
+            font-family: inherit;
+        }
+
+        select:focus {
+            border-color: var(--accent-color);
+        }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        input[type="range"] {
+            flex-grow: 1;
+            accent-color: var(--accent-color);
+            background: rgba(255, 255, 255, 0.1);
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+            cursor: pointer;
+        }
+
+        .value-display {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            min-width: 60px;
+            text-align: right;
+            color: var(--accent-color);
+            font-weight: 700;
+        }
+
+        .measurements-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .measurement-item {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .measurement-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: var(--text-color);
+        }
+
+        .measurement-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        /* チャンネル情報などのオーバレイ */
+        .scope-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            background: rgba(5, 7, 12, 0.6);
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(4px);
+        }
+
+        .overlay-item {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .overlay-ch1 {
+            color: var(--accent-color);
+            font-weight: bold;
+        }
+
+        .overlay-time {
+            color: #fbbf24;
+        }
+
+        .overlay-trig {
+            color: #ef4444;
+        }
+
+        .watermark {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-size: 0.75rem;
+            color: rgba(255, 255, 255, 0.1);
+            font-weight: 700;
+            letter-spacing: 1px;
+            pointer-events: none;
+        }
+
+        .jumper-instruction {
+            margin-top: auto;
+            font-size: 0.8rem;
+            line-height: 1.4;
+            color: var(--text-muted);
+            border-left: 2px solid #10b981;
+            padding-left: 10px;
+        }
+
+        .jumper-instruction code {
+            background: rgba(255, 255, 255, 0.06);
+            color: #10b981;
+            padding: 2px 5px;
+            border-radius: 4px;
+            font-family: 'JetBrains Mono', monospace;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>STM32 DIGITAL OSCILLOSCOPE</h1>
+        <div class="connection-status">
+            <div class="status-indicator">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">切断状態</span>
+            </div>
+            <button class="btn" id="connectBtn">デバイスに接続</button>
+        </div>
+    </header>
+
+    <div class="main-container">
+        <!-- オシロスコープ画面カード -->
+        <div class="scope-card">
+            <div class="canvas-container">
+                <canvas id="scopeCanvas"></canvas>
+                <!-- 画面オーバーレイ -->
+                <div class="scope-overlay">
+                    <div class="overlay-item overlay-ch1">
+                        CH1: <span id="overlayChScale">500mV</span> / Div
+                    </div>
+                    <div class="overlay-item overlay-time">
+                        T: <span id="overlayTimeScale">100μs</span> / Div
+                    </div>
+                    <div class="overlay-item overlay-trig">
+                        TRIG: ⚡ <span id="overlayTrigVal">2.00V</span>
+                    </div>
+                </div>
+                <div class="watermark">NUCLEO-F767ZI</div>
+            </div>
+        </div>
+
+        <!-- コントロール・パネル -->
+        <div class="control-panel">
+            <!-- チャンネルと時間設定 -->
+            <div class="card">
+                <div class="card-title">Acquisition Settings</div>
+                
+                <div class="control-group">
+                    <label for="sampleRateSelect">Sampling Rate (ファームウェア設定)</label>
+                    <select id="sampleRateSelect" disabled>
+                        <option value="0">10 kHz (100μs/sample)</option>
+                        <option value="1">20 kHz (50μs/sample)</option>
+                        <option value="2">50 kHz (20μs/sample)</option>
+                        <option value="3" selected>100 kHz (10μs/sample)</option>
+                        <option value="4">200 kHz (5μs/sample)</option>
+                        <option value="5">500 kHz (2μs/sample)</option>
+                        <option value="6">1 MHz (1μs/sample)</option>
+                        <option value="7">2 MHz (0.5μs/sample)</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
+                    <label for="timeDivSelect">Time base (時間軸/Div)</label>
+                    <select id="timeDivSelect">
+                        <option value="auto" selected>オート (サンプリングに同期)</option>
+                        <option value="1">100 μs/Div</option>
+                        <option value="2">200 μs/Div</option>
+                        <option value="5">500 μs/Div</option>
+                        <option value="10">1 ms/Div</option>
+                        <option value="20">2 ms/Div</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
+                    <label for="voltsDivSelect">Volts/Div (電圧軸レンジ)</label>
+                    <select id="voltsDivSelect">
+                        <option value="0.2">200 mV/Div</option>
+                        <option value="0.5" selected>500 mV/Div</option>
+                        <option value="1.0">1.0 V/Div</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- トリガー設定 -->
+            <div class="card">
+                <div class="card-title">Trigger Configuration</div>
+                <div class="control-group">
+                    <label for="trigLevelRange">Trigger Level</label>
+                    <div class="slider-container">
+                        <input type="range" id="trigLevelRange" min="0" max="4095" value="2048" disabled>
+                        <div class="value-display" id="trigLevelDisp">1.65 V</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 測定結果表示 -->
+            <div class="card">
+                <div class="card-title">Measurements</div>
+                <div class="measurements-grid">
+                    <div class="measurement-item">
+                        <span class="measurement-val" id="measVmax">-.- V</span>
+                        <span class="measurement-label">Vmax (最大)</span>
+                    </div>
+                    <div class="measurement-item">
+                        <span class="measurement-val" id="measVmin">-.- V</span>
+                        <span class="measurement-label">Vmin (最小)</span>
+                    </div>
+                    <div class="measurement-item">
+                        <span class="measurement-val" id="measVpp">-.- V</span>
+                        <span class="measurement-label">Vpp (振幅)</span>
+                    </div>
+                    <div class="measurement-item">
+                        <span class="measurement-val" id="measFreq">-.- Hz</span>
+                        <span class="measurement-label">Frequency</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- テスト手順の案内 -->
+            <div class="jumper-instruction">
+                <strong>テスト信号の自己測定方法:</strong><br>
+                Nucleoボード上の <code>PA4</code> (DAC出力/テスト波形) と <code>PA3</code> (ADC入力/プローブ) をジャンパ線で直接接続すると、1kHzのサイン波形を自己測定できます。
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const connectBtn = document.getElementById('connectBtn');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const sampleRateSelect = document.getElementById('sampleRateSelect');
+        const timeDivSelect = document.getElementById('timeDivSelect');
+        const voltsDivSelect = document.getElementById('voltsDivSelect');
+        const trigLevelRange = document.getElementById('trigLevelRange');
+        const trigLevelDisp = document.getElementById('trigLevelDisp');
+        const overlayChScale = document.getElementById('overlayChScale');
+        const overlayTimeScale = document.getElementById('overlayTimeScale');
+        const overlayTrigVal = document.getElementById('overlayTrigVal');
+
+        const measVmax = document.getElementById('measVmax');
+        const measVmin = document.getElementById('measVmin');
+        const measVpp = document.getElementById('measVpp');
+        const measFreq = document.getElementById('measFreq');
+
+        const canvas = document.getElementById('scopeCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let port = null;
+        let reader = null;
+        let writer = null;
+        let readLoopActive = false;
+
+        // サンプリングレート定義 (ファームウェアと一致)
+        const RATES = [10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000];
+
+        // 描画関連パラメータ
+        let currentWaveform = new Uint16Array(512);
+        let currentSampleRate = 100000;
+        let actualTriggerPos = 128;
+        let currentTrigLevelRaw = 2048;
+
+        // リサイズ処理
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            drawGrid();
+        }
+        window.addEventListener('resize', resizeCanvas);
+        // 初回サイズ設定
+        setTimeout(resizeCanvas, 100);
+
+        // 状態定義 (バイナリデコーダ)
+        const STATE_HEADER1 = 0;
+        const STATE_HEADER2 = 1;
+        const STATE_TYPE = 2;
+        const STATE_LEN_L = 3;
+        const STATE_LEN_H = 4;
+        const STATE_META_RATE = 5;
+        const STATE_META_TRIG = 6;
+        const STATE_DATA = 7;
+        const STATE_CHECKSUM = 8;
+
+        let parserState = STATE_HEADER1;
+        let packetLength = 0;
+        let bytesReceived = 0;
+        let packetChecksum = 0;
+        let rxChecksum = 0;
+
+        // 一時バッファ
+        let tempMeta = new Uint8Array(6); // 4バイトRate, 2バイトTrigPos
+        let metaBytesRead = 0;
+        let tempWaveformBytes = new Uint8Array(1024);
+        let waveformBytesRead = 0;
+
+        function resetDecoder() {
+            parserState = STATE_HEADER1;
+            metaBytesRead = 0;
+            waveformBytesRead = 0;
+            rxChecksum = 0;
+        }
+
+        // デバイスとの接続処理
+        connectBtn.addEventListener('click', async () => {
+            if (port) {
+                // 切断処理
+                readLoopActive = false;
+                if (reader) {
+                    try {
+                        await reader.cancel();
+                    } catch (e) {}
+                }
+                if (port) {
+                    try {
+                        await port.close();
+                    } catch (e) {}
+                }
+                port = null;
+                reader = null;
+                writer = null;
+                setDisconnectedUI();
+                return;
+            }
+
+            try {
+                port = await navigator.serial.requestPort();
+                await port.open({ baudRate: 921600 });
+                writer = port.writable.getWriter();
+                setConnectedUI();
+                
+                // コマンド初期送信
+                sendTriggerLevel(currentTrigLevelRaw);
+                sendSampleRate(sampleRateSelect.value);
+
+                readLoopActive = true;
+                readLoop();
+            } catch (e) {
+                console.error(e);
+                alert("シリアルポートのオープンに失敗しました: " + e.message);
+                setDisconnectedUI();
+            }
+        });
+
+        function setConnectedUI() {
+            connectBtn.innerText = "切断";
+            connectBtn.classList.add('btn-disconnect');
+            statusDot.classList.add('connected');
+            statusText.innerText = "接続中 (921600 bps)";
+            sampleRateSelect.disabled = false;
+            trigLevelRange.disabled = false;
+        }
+
+        function setDisconnectedUI() {
+            connectBtn.innerText = "デバイスに接続";
+            connectBtn.classList.remove('btn-disconnect');
+            statusDot.classList.remove('connected');
+            statusText.innerText = "切断状態";
+            sampleRateSelect.disabled = true;
+            trigLevelRange.disabled = true;
+        }
+
+        // シリアル書き込み処理
+        async function sendCommand(cmd) {
+            if (!writer) return;
+            try {
+                const encoder = new TextEncoder();
+                await writer.write(encoder.encode(cmd + "\n"));
+            } catch (e) {
+                console.error("コマンド送信エラー:", e);
+            }
+        }
+
+        // サンプリングレート変更イベント
+        sampleRateSelect.addEventListener('change', () => {
+            sendSampleRate(sampleRateSelect.value);
+        });
+
+        function sendSampleRate(idx) {
+            sendCommand("f" + idx);
+            const rate = RATES[parseInt(idx)];
+            currentSampleRate = rate;
+            updateTimeScaleOverlay();
+        }
+
+        // トリガーレベルスライダー変更イベント
+        trigLevelRange.addEventListener('input', () => {
+            const raw = parseInt(trigLevelRange.value);
+            currentTrigLevelRaw = raw;
+            const volt = (raw / 4095 * 3.3).toFixed(2);
+            trigLevelDisp.innerText = volt + " V";
+            overlayTrigVal.innerText = volt + "V";
+            sendTriggerLevel(raw);
+            drawWaveform(); // トリガーラインを再描画
+        });
+
+        function sendTriggerLevel(raw) {
+            sendCommand("t" + raw);
+        }
+
+        timeDivSelect.addEventListener('change', () => {
+            updateTimeScaleOverlay();
+            drawWaveform();
+        });
+
+        voltsDivSelect.addEventListener('change', () => {
+            overlayChScale.innerText = parseFloat(voltsDivSelect.value) * 1000 >= 1000 
+                ? (parseFloat(voltsDivSelect.value)).toFixed(1) + "V" 
+                : (parseFloat(voltsDivSelect.value)*1000).toFixed(0) + "mV";
+            drawWaveform();
+        });
+
+        function updateTimeScaleOverlay() {
+            const timebase = timeDivSelect.value;
+            if (timebase === "auto") {
+                // サンプリング周波数から自動計算
+                // 1画面は50目盛り（グリッド10分割、1Div = 50サンプル程度）
+                // 1サンプルあたりの時間 (秒) = 1 / sampleRate
+                // 1目盛りあたりの時間 (秒) = (512 / 10) / sampleRate = 51.2 / sampleRate
+                const secondsPerDiv = 51.2 / currentSampleRate;
+                if (secondsPerDiv >= 0.001) {
+                    overlayTimeScale.innerText = (secondsPerDiv * 1000).toFixed(1) + "ms";
+                } else {
+                    overlayTimeScale.innerText = (secondsPerDiv * 1000000).toFixed(0) + "μs";
+                }
+            } else {
+                const val = parseFloat(timebase);
+                if (val >= 1) {
+                    overlayTimeScale.innerText = val.toFixed(0) + "ms";
+                } else {
+                    overlayTimeScale.innerText = (val * 1000).toFixed(0) + "μs";
+                }
+            }
+        }
+
+        // シリアル読み込みループ
+        async function readLoop() {
+            while (readLoopActive && port && port.readable) {
+                try {
+                    reader = port.readable.getReader();
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) {
+                            break;
+                        }
+                        if (value) {
+                            parseIncomingBytes(value);
+                        }
+                    }
+                } catch (e) {
+                    console.error("読み込みループエラー:", e);
+                    break;
+                } finally {
+                    if (reader) {
+                        reader.releaseLock();
+                    }
+                }
+            }
+        }
+
+        // バイト解析状態マシン
+        function parseIncomingBytes(bytes) {
+            for (let i = 0; i < bytes.length; i++) {
+                const b = bytes[i];
+                switch (parserState) {
+                    case STATE_HEADER1:
+                        if (b === 0x55) {
+                            parserState = STATE_HEADER2;
+                        }
+                        break;
+                    case STATE_HEADER2:
+                        if (b === 0xAA) {
+                            parserState = STATE_TYPE;
+                            rxChecksum = 0;
+                        } else {
+                            parserState = STATE_HEADER1;
+                        }
+                        break;
+                    case STATE_TYPE:
+                        if (b === 0x01) { // 波形データタイプ
+                            parserState = STATE_LEN_L;
+                            rxChecksum = (rxChecksum + b) & 0xFF;
+                        } else {
+                            resetDecoder();
+                        }
+                        break;
+                    case STATE_LEN_L:
+                        packetLength = b;
+                        rxChecksum = (rxChecksum + b) & 0xFF;
+                        parserState = STATE_LEN_H;
+                        break;
+                    case STATE_LEN_H:
+                        packetLength |= (b << 8);
+                        rxChecksum = (rxChecksum + b) & 0xFF;
+                        if (packetLength === 1024) { // 期待されるサイズ
+                            metaBytesRead = 0;
+                            parserState = STATE_META_RATE;
+                        } else {
+                            resetDecoder();
+                        }
+                        break;
+                    case STATE_META_RATE:
+                    case STATE_META_TRIG:
+                        tempMeta[metaBytesRead] = b;
+                        rxChecksum = (rxChecksum + b) & 0xFF;
+                        metaBytesRead++;
+                        if (metaBytesRead === 6) { // 4(Rate) + 2(TrigPos)
+                            waveformBytesRead = 0;
+                            parserState = STATE_DATA;
+                        }
+                        break;
+                    case STATE_DATA:
+                        tempWaveformBytes[waveformBytesRead] = b;
+                        rxChecksum = (rxChecksum + b) & 0xFF;
+                        waveformBytesRead++;
+                        if (waveformBytesRead === packetLength) {
+                            parserState = STATE_CHECKSUM;
+                        }
+                        break;
+                    case STATE_CHECKSUM:
+                        packetChecksum = b;
+                        if (packetChecksum === rxChecksum) {
+                            processPacket();
+                        }
+                        resetDecoder();
+                        break;
+                    default:
+                        resetDecoder();
+                }
+            }
+        }
+
+        // 受信パケット処理
+        function processPacket() {
+            // メタデータパース
+            const rate = tempMeta[0] | (tempMeta[1] << 8) | (tempMeta[2] << 16) | (tempMeta[3] << 24);
+            const trigPos = tempMeta[4] | (tempMeta[5] << 8);
+            
+            currentSampleRate = rate;
+            actualTriggerPos = trigPos;
+
+            // 波形データ復元 (16-bit Little Endian)
+            for (let i = 0; i < 512; i++) {
+                currentWaveform[i] = tempWaveformBytes[i*2] | (tempWaveformBytes[i*2 + 1] << 8);
+            }
+
+            // UI反映と描画
+            updateTimeScaleOverlay();
+            calculateMeasurements();
+            drawWaveform();
+        }
+
+        // 各種自動測定
+        function calculateMeasurements() {
+            let max = 0;
+            let min = 4095;
+            let sum = 0;
+
+            for (let i = 0; i < 512; i++) {
+                const val = currentWaveform[i];
+                if (val > max) max = val;
+                if (val < min) min = val;
+                sum += val;
+            }
+
+            // 12-bit ADC -> 0〜3.3V換算
+            const vMaxVal = (max / 4095 * 3.3);
+            const vMinVal = (min / 4095 * 3.3);
+            const vPpHalf = (vMaxVal - vMinVal);
+            
+            measVmax.innerText = vMaxVal.toFixed(2) + " V";
+            measVmin.innerText = vMinVal.toFixed(2) + " V";
+            measVpp.innerText = vPpHalf.toFixed(2) + " V";
+
+            // 簡単な周波数計測 (トリガークロス周期のカウント)
+            const mid = (max + min) / 2;
+            let crossings = [];
+            for (let i = 0; i < 511; i++) {
+                if (currentWaveform[i] < mid && currentWaveform[i+1] >= mid) {
+                    crossings.push(i);
+                }
+            }
+
+            if (crossings.length >= 2) {
+                // サンプル間の平均距離
+                let totalDist = 0;
+                for (let i = 0; i < crossings.length - 1; i++) {
+                    totalDist += (crossings[i+1] - crossings[i]);
+                }
+                const avgPeriodSamples = totalDist / (crossings.length - 1);
+                const freq = currentSampleRate / avgPeriodSamples;
+                
+                if (freq >= 1000) {
+                    measFreq.innerText = (freq / 1000).toFixed(2) + " kHz";
+                } else {
+                    measFreq.innerText = freq.toFixed(1) + " Hz";
+                }
+            } else {
+                measFreq.innerText = "--- Hz";
+            }
+        }
+
+        // グリッド線の描画
+        function drawGrid() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const cols = 10;
+            const rows = 8;
+            const dx = canvas.width / cols;
+            const dy = canvas.height / rows;
+
+            // 細かいグリッド (サブグリッド)
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = varColor('--grid-sub-color');
+            ctx.beginPath();
+            // 縦のサブ線
+            for (let i = 0; i < cols; i++) {
+                for (let j = 1; j < 5; j++) {
+                    const x = i * dx + j * (dx / 5);
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, canvas.height);
+                }
+            }
+            // 横のサブ線
+            for (let i = 0; i < rows; i++) {
+                for (let j = 1; j < 5; j++) {
+                    const y = i * dy + j * (dy / 5);
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(canvas.width, y);
+                }
+            }
+            ctx.stroke();
+
+            // 主要なグリッド線
+            ctx.strokeStyle = varColor('--grid-color');
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 1; i < cols; i++) {
+                const x = i * dx;
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+            }
+            for (let i = 1; i < rows; i++) {
+                const y = i * dy;
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+            }
+            ctx.stroke();
+
+            // 中心軸を少し強調
+            ctx.strokeStyle = 'rgba(0, 242, 254, 0.2)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.moveTo(0, canvas.height / 2);
+            ctx.lineTo(canvas.width, canvas.height / 2);
+            ctx.stroke();
+        }
+
+        // CSS変数の値を取得するヘルパー
+        function varColor(name) {
+            return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        }
+
+        // 波形描画
+        function drawWaveform() {
+            // 背景クリアとグリッド描画
+            drawGrid();
+
+            if (currentWaveform.length === 0) return;
+
+            const width = canvas.width;
+            const height = canvas.height;
+
+            // スケール計算
+            // 3.3V = 全画面 (8目盛り) -> 3.3V = height
+            // 1目盛り = height / 8
+            const voltsDiv = parseFloat(voltsDivSelect.value); // e.g. 0.5 V/Div
+            const scaleY = (height / 8) / voltsDiv; // 1Vあたりのピクセル数
+
+            // 横軸スケール (時間軸)
+            const timebase = timeDivSelect.value;
+            let displaySamples = 512;
+            let stepX = width / (displaySamples - 1);
+
+            if (timebase !== "auto") {
+                // 指定時間レンジに合わせたサンプル切り出し
+                // 10Div全体の秒数 = parseFloat(timebase) / 1000 * 10 
+                const totalSec = parseFloat(timebase) / 1000 * 10;
+                // 画面上の全幅に必要なサンプル数
+                const requiredSamples = totalSec * currentSampleRate;
+                stepX = width / Math.max(1, requiredSamples);
+            }
+
+            // --- トリガーライン描画 ---
+            const trigRaw = currentTrigLevelRaw;
+            const trigVolt = trigRaw / 4095 * 3.3;
+            // Y座標 (0Vは画面下端から少しオフセット、通常真ん中を1.65Vにする)
+            // 1.65V -> height / 2 に配置
+            const zeroY = height / 2 + (1.65 * scaleY);
+            const trigY = zeroY - (trigVolt * scaleY);
+
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.4)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(0, trigY);
+            ctx.lineTo(width, trigY);
+            ctx.stroke();
+            ctx.setLineDash([]); // ダッシュ設定解除
+
+            // --- トリガーポイント表示 ---
+            if (actualTriggerPos > 0) {
+                const trigX = actualTriggerPos * stepX;
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath();
+                ctx.moveTo(trigX, 0);
+                ctx.lineTo(trigX - 6, 8);
+                ctx.lineTo(trigX + 6, 8);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // --- アナログ波形の描画 ---
+            ctx.strokeStyle = varColor('--accent-color');
+            ctx.lineWidth = 2.5;
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = varColor('--accent-glow');
+            ctx.beginPath();
+
+            for (let i = 0; i < 512; i++) {
+                const volt = currentWaveform[i] / 4095 * 3.3;
+                const x = i * stepX;
+                const y = zeroY - (volt * scaleY);
+
+                if (x > width) break;
+
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.stroke();
+            ctx.shadowBlur = 0; // 影効果リセット
+        }
+
+        // 初期状態でグリッドを描画しておく
+        drawGrid();
+    </script>
+</body>
+</html>
